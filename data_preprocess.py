@@ -4,7 +4,7 @@
 @time    : 2025/6/16 19:55
 @author  : duke
 """
-import traceback
+# import traceback
 import warnings
 import logging
 from capstone import Cs, CS_ARCH_X86, CS_MODE_32, x86_const
@@ -121,19 +121,7 @@ class ErrorInvalidOP(RuntimeError):
     pass
 
 
-def parse_token_routine_x86_32(data: bytes, insn_id_filter=None):
-    """
-    come back
-
-    :return:
-    """
-    if insn_id_filter is None:
-        insn_id_filter = []
-
-    pass
-
-
-def parse_token_subroutine_x86_32(data: bytes, boundaries: list, insn_id_filter=None):
+def parse_token_x86_32(data: bytes, boundaries: list, insn_id_filter=None):
     """
     generate token sequences of subroutines from bytes stream,
     rely on result of extract_subroutine_from_asm as parameter boundaries.
@@ -144,7 +132,12 @@ def parse_token_subroutine_x86_32(data: bytes, boundaries: list, insn_id_filter=
             list[int]: one opcode id and operand(s) id, in other word, one instruction.
             list[list[int]]: instructions.
     """
-    base_addr = int(boundaries.pop(0), 16)
+    try:
+        base_addr = int(boundaries.pop(0), 16)
+    except IndexError:
+        raise IndexError('no base address') from None
+    except Exception:
+        raise
 
     if insn_id_filter is None:
         insn_id_filter = _INSN_ID_FILTER
@@ -311,30 +304,18 @@ if __name__ == '__main__':
         with DelayKeyboardInterrupt():
             last_i = i
             name = input_file_names[i]
+
             with warnings.catch_warnings(record=True) as ws:
                 warnings.simplefilter('always')
 
-                # come back
+                dir_path = os.path.join(train_dir, name) if i % args.train_weight else os.path.join(test_dir, name)
+                os.makedirs(dir_path, exist_ok=True)
 
                 try:
                     bytes_data = parse_bytes_file(os.path.join(args.input_dir, name + '.bytes'))
                     boundaries = extract_subroutine_from_asm(os.path.join(args.input_dir, name + '.asm'))
-                    sentences = parse_token_subroutine_x86_32(bytes_data, boundaries)
+                    sentences = parse_token_x86_32(bytes_data, boundaries)
                     sentences = list(filter(lambda x: len(x) >= args.min_subroutine_insn_len, sentences))
-                except Exception:
-                    # traceback.print_exc()
-                    logging.exception(name)
-                    with open('passed_filename.log', 'a') as f:
-                        f.write(f'{name}\n')
-                    continue
-
-                if i % args.train_weight:
-                    dir_path = os.path.join(train_dir, name)
-                else:
-                    dir_path = os.path.join(test_dir, name)
-                os.makedirs(dir_path, exist_ok=True)
-
-                try:
                     for j in range(len(sentences)):
                         with open(os.path.join(dir_path, str(j + 1) + '.pickle'), 'wb') as f:
                             pickle.dump(sentences[j], f)
@@ -344,7 +325,6 @@ if __name__ == '__main__':
                     with open('passed_filename.log', 'a') as f:
                         f.write(f'{name}\n')
                     shutil.rmtree(dir_path)
-                    continue
-
-                for w in ws:
-                    logging.warning(f'{name}: {w.message}')
+                else:
+                    for w in ws:
+                        logging.warning(f'{name}: {w.message}')
