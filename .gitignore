@@ -1,13 +1,10 @@
-*.txt
+test.py
+*123.py
 *.log
+__pycache__
 
 .idea/
 dist/
 build/
 cfg/
 data/
-
-**/__pycache__
-**/test.py
-**/123.py
-**/model123.py
