@@ -4,15 +4,16 @@
 @time    : 2025/6/30 2:56
 @author  : duke
 """
-
 import argparse
 import os.path
 import pickle
 from collections import Counter
-from utils import IterSentences
+from utils import IterSentences, IterSentencesFlat
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 
+FILE_NAME_WORD_COUNT = 'word_count.pickle'
+FILE_NAME_SENTENCE_LEN_COUNT = 'sentence_length_count.pickle'
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
@@ -24,8 +25,8 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
-    word_count_path = os.path.join(args.output_dir, 'word_count.pickle')
-    sentence_length_count_path = os.path.join(args.output_dir, 'sentence_length_count.pickle')
+    word_count_path = os.path.join(args.output_dir, FILE_NAME_WORD_COUNT)
+    sentence_length_count_path = os.path.join(args.output_dir, FILE_NAME_SENTENCE_LEN_COUNT)
 
     if os.path.exists(word_count_path) and os.path.exists(sentence_length_count_path):
         with open(word_count_path, 'rb') as f:
@@ -37,22 +38,16 @@ if __name__ == '__main__':
         counter_sentence_length = Counter()
 
         sentences = IterSentences(os.path.join(args.input_dir, 'train'))
+        sentences = IterSentencesFlat(sentences)
         for sentence in tqdm(sentences, desc='train'):
-            flat_sentence = []
-            for insn in sentence:
-                flat_sentence.extend(insn)
-                flat_sentence.append(0)
-            counter_word.update(flat_sentence)
-            counter_sentence_length[len(flat_sentence)] += 1
+            counter_word.update(sentence)
+            counter_sentence_length[len(sentence)] += 1
 
         sentences = IterSentences(os.path.join(args.input_dir, 'test'))
+        sentences = IterSentencesFlat(sentences)
         for sentence in tqdm(sentences, desc='test'):
-            flat_sentence = []
-            for insn in sentence:
-                flat_sentence.extend(insn)
-                flat_sentence.append(0)
-            counter_word.update(flat_sentence)
-            counter_sentence_length[len(flat_sentence)] += 1
+            counter_word.update(sentence)
+            counter_sentence_length[len(sentence)] += 1
 
         os.makedirs(args.output_dir, exist_ok=True)
 
@@ -64,7 +59,7 @@ if __name__ == '__main__':
 
     # ==================== plt ====================
 
-    # fig1
+    # fig1-1
     counter_word_le1524 = {k: v for k, v in counter_word.items() if 0 < k <= 1524}
     labels, vals = zip(*counter_word_le1524.items())
     plt.bar(labels, vals)
@@ -76,27 +71,40 @@ if __name__ == '__main__':
     plt.show()
     plt.close()
 
-    # fig2
+    # fig1-2
     items = counter_word_le1524.items()
-    items = sorted(items, key=lambda x:x[1], reverse=True)
+    items = sorted(items, key=lambda x: x[1], reverse=True)
     _, vals = zip(*items)
     total = sum(vals)
     vals = list(vals)
-    for i in range(len(vals)-1):
+    for i in range(len(vals) - 1):
         vals[i + 1] = vals[i + 1] + vals[i]
     percentages = [(val / total) * 100 for val in vals]
-    labels = list(range(1, len(percentages)+1))
+    labels = list(range(1, len(percentages) + 1))
     plt.plot(labels, percentages)
     plt.xlim(labels[0], labels[-1])
     plt.ylim(0, 100)
-    plt.xticks(labels[::10]+labels[-1:], rotation=45)
+    plt.xticks(labels[::10] + labels[-1:], rotation=45)
     plt.title('Top-X Words Coverage (OpCode)')
     plt.xlabel('Top-X Words')
     plt.ylabel('Coverage (%)')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
 
-    # fig3
+    # fig1-3
+    _, labels = zip(*counter_word_le1524.items())
+    labels = list(labels)
+    labels.sort()
+    vals = [sum(1 for label_ in labels if label_ >= label) for label in labels]
+    plt.plot(labels, vals)
+    plt.title('Frequency Threshold vs. Number of Valid Words (OpCode)')
+    plt.xlabel('Frequency Threshold')
+    plt.ylabel('Number of Valid Words')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+    plt.close()
+
+    # fig2-1
     counter_word_gt1527 = {k: v for k, v in counter_word.items() if k > 1527}
     labels, vals = zip(*counter_word_gt1527.items())
     plt.bar(labels, vals)
@@ -108,27 +116,40 @@ if __name__ == '__main__':
     plt.show()
     plt.close()
 
-    # fig4
+    # fig2-2
     items = counter_word_gt1527.items()
-    items = sorted(items, key=lambda x:x[1], reverse=True)
+    items = sorted(items, key=lambda x: x[1], reverse=True)
     _, vals = zip(*items)
     total = sum(vals)
     vals = list(vals)
-    for i in range(len(vals)-1):
+    for i in range(len(vals) - 1):
         vals[i + 1] = vals[i + 1] + vals[i]
     percentages = [(val / total) * 100 for val in vals]
-    labels = list(range(1, len(percentages)+1))
+    labels = list(range(1, len(percentages) + 1))
     plt.plot(labels, percentages)
     plt.xlim(labels[0], labels[-1])
     plt.ylim(0, 100)
-    plt.xticks(labels[::10]+labels[-1:], rotation=45)
+    plt.xticks(labels[::10] + labels[-1:], rotation=45)
     plt.title('Top-X Words Coverage (Reg)')
     plt.xlabel('Top-X Words')
     plt.ylabel('Coverage (%)')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
 
-    # fig5
+    # fig2-3
+    _, labels = zip(*counter_word_gt1527.items())
+    labels = list(labels)
+    labels.sort()
+    vals = [sum(1 for label_ in labels if label_ >= label) for label in labels]
+    plt.plot(labels, vals)
+    plt.title('Frequency Threshold vs. Number of Valid Words (Reg)')
+    plt.xlabel('Frequency Threshold')
+    plt.ylabel('Number of Valid Words')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+    plt.close()
+
+    # fig3-1
     bin_delta = 8
     bin_counter = Counter()
     for labels, vals in counter_sentence_length.items():
@@ -146,7 +167,7 @@ if __name__ == '__main__':
     plt.show()
     plt.close()
 
-    # fig6
+    # fig3-2
     items = counter_sentence_length.items()
     items = sorted(items, key=lambda x: x[0])
     labels, vals = zip(*items)

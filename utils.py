@@ -63,6 +63,38 @@ class IterSentences:
                         yield sentence
 
 
+class IterSentencesFlat:
+    def __init__(self, iterable):
+        self.iterable = iterable
+
+    def __iter__(self):
+        for sentence in self.iterable:
+            flat_sentence = []
+            for insn in sentence:
+                flat_sentence.extend(insn)
+                flat_sentence.append(0)
+            yield flat_sentence
+
+
+class IterSentencesStr:
+    def __init__(self, iterable):
+        self.iterable = iterable
+
+    def __iter__(self):
+        for sentence in self.iterable:
+            yield list(map(str, sentence))
+            # yield [str(word) for word in sentence]
+
+
+class IterSentencesOpcode:
+    def __init__(self, iterable):
+        self.iterable = iterable
+
+    def __iter__(self):
+        for sentence in self.iterable:
+            yield [insn[0] for insn in sentence]
+
+
 class IterSentencesPickleable:
     def __init__(self, data_path: str):
         self.data_path = data_path
@@ -78,7 +110,7 @@ class IterSentencesPickleable:
         self._next_file()
         with open(self.current_file, 'rb') as f:
             sentence = pickle.load(f)
-            return sentence
+        return sentence
 
     def _next_dir(self):
         try:
