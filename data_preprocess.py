@@ -15,7 +15,7 @@ import argparse
 from tqdm import tqdm
 import shutil
 import atexit
-import signal
+from utils import DelayKeyboardInterrupt
 
 # re pattern for parse_functions_from_asm
 _ASM_PARSE_PATTERN = re.compile(r'^(\.\w+):([0-9A-Fa-f]+)\s+(.*)')
@@ -217,45 +217,6 @@ def parse_token_x86_32(data: bytes, boundaries: list, insn_id_filter=None):
     #     sentences.append(sentence)
 
     return sentences
-
-
-# class DelayKeyboardInterrupt:
-#     def __init__(self):
-#         self.interrupted = False
-#         self.signal_received = None
-#         self.old_handler = None
-#
-#     def _handler(self, sig, frame):
-#         self.interrupted = True
-#         self.signal_received = (sig, frame)
-#
-#     def __enter__(self):
-#         self.interrupted = False
-#         self.signal_received = None
-#         self.old_handler = signal.getsignal(signal.SIGINT)
-#         signal.signal(signal.SIGINT, self._handler)
-#         return self
-#
-#     def __exit__(self, exc_type, exc_value, traceback):
-#         signal.signal(signal.SIGINT, self.old_handler)
-#         if self.interrupted:
-#             self.old_handler(*self.signal_received)
-
-
-class DelayKeyboardInterrupt:
-    def __init__(self):
-        signal.signal(signal.SIGINT, self._handler)
-        self.interrupted = False
-
-    def _handler(self, sig, frame):
-        self.interrupted = True
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback_):
-        if self.interrupted:
-            exit(130)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,166 @@
+"""
+@describe: word frequency count and flat sentence length count of preprocessed data
+@fileName: data_statistic.py
+@time    : 2025/6/30 2:56
+@author  : duke
+"""
+
+import argparse
+import os.path
+import pickle
+from collections import Counter
+from utils import IterSentences
+from tqdm import tqdm
+import matplotlib.pyplot as plt
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(
+        description='word frequency count and flat sentence length count of preprocessed data.')
+    parser.add_argument('--input_dir', '-i', type=str, required=True,
+                        help='input dir path, same with the output dir path in data_preprocess.py')
+    parser.add_argument('--output_dir', '-o', type=str, required=True,
+                        help='output dir path of statistic data')
+
+    args = parser.parse_args()
+
+    word_count_path = os.path.join(args.output_dir, 'word_count.pickle')
+    sentence_length_count_path = os.path.join(args.output_dir, 'sentence_length_count.pickle')
+
+    if os.path.exists(word_count_path) and os.path.exists(sentence_length_count_path):
+        with open(word_count_path, 'rb') as f:
+            counter_word = pickle.load(f)
+        with open(sentence_length_count_path, 'rb') as f:
+            counter_sentence_length = pickle.load(f)
+    else:
+        counter_word = Counter()
+        counter_sentence_length = Counter()
+
+        sentences = IterSentences(os.path.join(args.input_dir, 'train'))
+        for sentence in tqdm(sentences, desc='train'):
+            flat_sentence = []
+            for insn in sentence:
+                flat_sentence.extend(insn)
+                flat_sentence.append(0)
+            counter_word.update(flat_sentence)
+            counter_sentence_length[len(flat_sentence)] += 1
+
+        sentences = IterSentences(os.path.join(args.input_dir, 'test'))
+        for sentence in tqdm(sentences, desc='test'):
+            flat_sentence = []
+            for insn in sentence:
+                flat_sentence.extend(insn)
+                flat_sentence.append(0)
+            counter_word.update(flat_sentence)
+            counter_sentence_length[len(flat_sentence)] += 1
+
+        os.makedirs(args.output_dir, exist_ok=True)
+
+        with open(word_count_path, 'wb') as f:
+            pickle.dump(counter_word, f)
+
+        with open(sentence_length_count_path, 'wb') as f:
+            pickle.dump(counter_sentence_length, f)
+
+    # ==================== plt ====================
+
+    # fig1
+    counter_word_le1524 = {k: v for k, v in counter_word.items() if 0 < k <= 1524}
+    labels, vals = zip(*counter_word_le1524.items())
+    plt.bar(labels, vals)
+    plt.tight_layout()
+    plt.title('Word ID Distribution (OpCode)')
+    plt.xlabel('Word ID')
+    plt.ylabel('Word Count')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+    plt.close()
+
+    # fig2
+    items = counter_word_le1524.items()
+    items = sorted(items, key=lambda x:x[1], reverse=True)
+    _, vals = zip(*items)
+    total = sum(vals)
+    vals = list(vals)
+    for i in range(len(vals)-1):
+        vals[i + 1] = vals[i + 1] + vals[i]
+    percentages = [(val / total) * 100 for val in vals]
+    labels = list(range(1, len(percentages)+1))
+    plt.plot(labels, percentages)
+    plt.xlim(labels[0], labels[-1])
+    plt.ylim(0, 100)
+    plt.xticks(labels[::10]+labels[-1:], rotation=45)
+    plt.title('Top-X Words Coverage (OpCode)')
+    plt.xlabel('Top-X Words')
+    plt.ylabel('Coverage (%)')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+
+    # fig3
+    counter_word_gt1527 = {k: v for k, v in counter_word.items() if k > 1527}
+    labels, vals = zip(*counter_word_gt1527.items())
+    plt.bar(labels, vals)
+    plt.tight_layout()
+    plt.title('Word ID Distribution (Reg)')
+    plt.xlabel('Word ID')
+    plt.ylabel('Word Count')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+    plt.close()
+
+    # fig4
+    items = counter_word_gt1527.items()
+    items = sorted(items, key=lambda x:x[1], reverse=True)
+    _, vals = zip(*items)
+    total = sum(vals)
+    vals = list(vals)
+    for i in range(len(vals)-1):
+        vals[i + 1] = vals[i + 1] + vals[i]
+    percentages = [(val / total) * 100 for val in vals]
+    labels = list(range(1, len(percentages)+1))
+    plt.plot(labels, percentages)
+    plt.xlim(labels[0], labels[-1])
+    plt.ylim(0, 100)
+    plt.xticks(labels[::10]+labels[-1:], rotation=45)
+    plt.title('Top-X Words Coverage (Reg)')
+    plt.xlabel('Top-X Words')
+    plt.ylabel('Coverage (%)')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+
+    # fig5
+    bin_delta = 8
+    bin_counter = Counter()
+    for labels, vals in counter_sentence_length.items():
+        bin_counter[labels // bin_delta] += vals
+    labels, vals = zip(*bin_counter.items())
+    plt.bar(labels, vals)
+    plt.tight_layout()
+    x_ticks = [x for x in labels if not x % 4]
+    plt.xticks(ticks=x_ticks, labels=map(lambda x: x * bin_delta, x_ticks), rotation=45)
+    plt.xlim(0, 1280 // bin_delta)
+    plt.title('Sentence Length Distribution (Histogram)')
+    plt.xlabel(f'Sentence Length (Bin Delta: {bin_delta})')
+    plt.ylabel('Sentence Count')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
+    plt.close()
+
+    # fig6
+    items = counter_sentence_length.items()
+    items = sorted(items, key=lambda x: x[0])
+    labels, vals = zip(*items)
+    total = sum(vals)
+    vals = list(vals)
+    for i in range(len(vals) - 1):
+        vals[i + 1] = vals[i + 1] + vals[i]
+    percentages = [(1 - val / total) * 100 for val in vals]
+    plt.plot(labels, percentages)
+    plt.xlim(0, 1280)
+    plt.ylim(0, 100)
+    plt.xticks(range(0, 1300, 64), rotation=45)
+    plt.title('Lost Sentences vs. Max Sentence Length')
+    plt.xlabel('Max Sentence Length')
+    plt.ylabel('Percentage of Sentences Lost (%)')
+    plt.get_current_fig_manager().window.showMaximized()
+    plt.show()
