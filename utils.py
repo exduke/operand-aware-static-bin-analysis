@@ -8,6 +8,19 @@ import os
 import pickle
 import signal
 from capstone import x86_const
+import glob
+
+'''
+X86_INS_: 0-1524, X86_OP_: 0-3, X86_OP_INVALID: 0, X86_OP_IMM: 2, X86_OP_MEM: 3
+x86_REG_: 0-246, X86_REG_INVALID: 0
+
+op token offset 1524, reg token offset 1524+3=1527
+'''
+# TOKEN_OFFSET_OP = sum(1 for x in dir(x86_const) if x.startswith('X86_INS_'))
+TOKEN_OFFSET_OP = max(getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_INS_'))
+TOKEN_OFFSET_REG = TOKEN_OFFSET_OP + max(
+    getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_OP_'))
+TOKEN_MAX = TOKEN_OFFSET_REG + max(getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_REG_'))
 
 
 # class DelayKeyboardInterrupt:
@@ -140,3 +153,30 @@ def x86_const_num2name(num: int, group: str):
             if getattr(x86_const, name) == num:
                 return name
     return None
+
+
+def x86_token_id2name(id):
+    id = int(id)
+    if id == 0:
+        return 'TOKEN_NOP'
+    if id <= TOKEN_OFFSET_OP:
+        return x86_const_num2name(id, 'INS')
+    if id <= TOKEN_OFFSET_REG:
+        return x86_const_num2name(id - TOKEN_OFFSET_OP, 'OP')
+    if id <= TOKEN_MAX:
+        return x86_const_num2name(id - TOKEN_OFFSET_REG, 'REG')
+    return None
+
+
+def get_latest_file_by_time(dir_path, pattern='*'):
+    files = glob.glob(os.path.join(dir_path, pattern))
+    if not files:
+        return None
+    return max(files, key=os.path.getmtime)
+
+
+def get_latest_file_by_name(dir_path, pattern='*'):
+    files = glob.glob(os.path.join(dir_path, pattern))
+    if not files:
+        return None
+    return max(files, key=lambda x: int(os.path.basename(x)))

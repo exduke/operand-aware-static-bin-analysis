@@ -15,7 +15,7 @@ import argparse
 from tqdm import tqdm
 import shutil
 import atexit
-from utils import DelayKeyboardInterrupt
+from utils import DelayKeyboardInterrupt, TOKEN_OFFSET_OP, TOKEN_OFFSET_REG
 
 # re pattern for parse_functions_from_asm
 _ASM_PARSE_PATTERN = re.compile(r'^(\.\w+):([0-9A-Fa-f]+)\s+(.*)')
@@ -24,17 +24,6 @@ _ASM_PARSE_PATTERN = re.compile(r'^(\.\w+):([0-9A-Fa-f]+)\s+(.*)')
 # insns to be filtered
 _INSN_ID_FILTER = {x86_const.X86_INS_INT3, x86_const.X86_INS_NOP, x86_const.X86_INS_HLT,
                    x86_const.X86_INS_INVALID}  # 240, 510, 223, 0
-
-'''
-X86_INS_: 0-1524, X86_OP_: 0-3, X86_OP_INVALID: 0, X86_OP_IMM: 2, X86_OP_MEM: 3
-x86_REG_: 0-246, X86_REG_INVALID: 0
-
-op token offset 1524, reg token offset 1524+3=1527
-'''
-# _OP_TOKEN_OFFSET = sum(1 for x in dir(x86_const) if x.startswith('X86_INS_'))
-_OP_TOKEN_OFFSET = max(getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_INS_'))
-_OP_TOKEN_OFFSET_REG = _OP_TOKEN_OFFSET + max(
-    getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_OP_'))
 
 
 def parse_bytes_file(path) -> bytes:
@@ -87,7 +76,7 @@ def extract_subroutine_from_asm(path) -> list:
                 tmp = match.group(3)
                 if is_in_subroutine:
                     if 'endp' in tmp:
-                    # if re.search(_ASM_SUB_END_PATTERN, tmp):
+                        # if re.search(_ASM_SUB_END_PATTERN, tmp):
                         r.append(match.group(2))
                         is_in_subroutine = False
                 else:
@@ -181,9 +170,9 @@ def parse_token_x86_32(data: bytes, boundaries: list, insn_id_filter=None):
                     raise ErrorInvalidOP(f'{hex(insn.address)}: invalid op type')
 
                 if op.type == x86_const.X86_OP_REG:
-                    insn_tokens.append(op.reg + _OP_TOKEN_OFFSET_REG)
+                    insn_tokens.append(op.reg + TOKEN_OFFSET_REG)
                 else:
-                    insn_tokens.append(op.type + _OP_TOKEN_OFFSET)
+                    insn_tokens.append(op.type + TOKEN_OFFSET_OP)
         except ErrorInvalidOP:
             warnings.warn(f'{hex(insn.address)}: invalid op type', stacklevel=2)
             is_in_subroutine = False
