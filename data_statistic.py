@@ -8,7 +8,7 @@ import argparse
 import os.path
 import pickle
 from collections import Counter
-from utils import IterSentences, IterSentencesFlat
+from utils import IterSentence, IterSentenceFlat
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 
@@ -37,14 +37,14 @@ if __name__ == '__main__':
         counter_word = Counter()
         counter_sentence_length = Counter()
 
-        sentences = IterSentences(os.path.join(args.input_dir, 'train'))
-        sentences = IterSentencesFlat(sentences)
+        sentences = IterSentence(os.path.join(args.input_dir, 'train'))
+        sentences = IterSentenceFlat(sentences)
         for sentence in tqdm(sentences, desc='train'):
             counter_word.update(sentence)
             counter_sentence_length[len(sentence)] += 1
 
-        sentences = IterSentences(os.path.join(args.input_dir, 'test'))
-        sentences = IterSentencesFlat(sentences)
+        sentences = IterSentence(os.path.join(args.input_dir, 'test'))
+        sentences = IterSentenceFlat(sentences)
         for sentence in tqdm(sentences, desc='test'):
             counter_word.update(sentence)
             counter_sentence_length[len(sentence)] += 1

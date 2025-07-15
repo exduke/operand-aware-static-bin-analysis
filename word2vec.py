@@ -7,7 +7,7 @@
 import argparse
 from tqdm import tqdm
 import os
-from utils import IterSentences, IterSentencesFlat, IterSentencesStr, IterSentencesOpcode, get_latest_file_by_name, \
+from utils import IterSentence, IterSentenceFlat, IterSentenceStr, IterSentenceOpcode, get_latest_file_by_name, \
     TOKEN_OFFSET_OP
 from gensim.models import Word2Vec
 from itertools import chain
@@ -32,11 +32,11 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     if args.op_only:
-        iterable = chain(IterSentencesStr(IterSentencesOpcode(IterSentences(os.path.join(args.input_dir, 'train')))),
-                         IterSentencesStr(IterSentencesOpcode(IterSentences(os.path.join(args.input_dir, 'test')))))
+        iterable = chain(IterSentenceStr(IterSentenceOpcode(IterSentence(os.path.join(args.input_dir, 'train')))),
+                         IterSentenceStr(IterSentenceOpcode(IterSentence(os.path.join(args.input_dir, 'test')))))
     else:
-        iterable = chain(IterSentencesStr(IterSentencesFlat(IterSentences(os.path.join(args.input_dir, 'train')))),
-                         IterSentencesStr(IterSentencesFlat(IterSentences(os.path.join(args.input_dir, 'test')))))
+        iterable = chain(IterSentenceStr(IterSentenceFlat(IterSentence(os.path.join(args.input_dir, 'train')))),
+                         IterSentenceStr(IterSentenceFlat(IterSentence(os.path.join(args.input_dir, 'test')))))
 
     os.makedirs(args.output_dir, exist_ok=True)
     model = get_latest_file_by_name(args.output_dir)

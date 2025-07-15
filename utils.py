@@ -6,9 +6,13 @@
 """
 import os
 import pickle
+import random
 import signal
 from capstone import x86_const
 import glob
+import torch
+from torch.utils.data import IterableDataset
+import csv
 
 '''
 X86_INS_: 0-1524, X86_OP_: 0-3, X86_OP_INVALID: 0, X86_OP_IMM: 2, X86_OP_MEM: 3
@@ -21,6 +25,9 @@ TOKEN_OFFSET_OP = max(getattr(x86_const, name) for name in dir(x86_const) if nam
 TOKEN_OFFSET_REG = TOKEN_OFFSET_OP + max(
     getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_OP_'))
 TOKEN_MAX = TOKEN_OFFSET_REG + max(getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_REG_'))
+
+MAX_SEQ_LEN_FUNCS = 64
+MAX_SEQ_LEN_INSNS = 512
 
 
 # class DelayKeyboardInterrupt:
@@ -62,10 +69,11 @@ class DelayKeyboardInterrupt:
             exit(130)
 
 
-class IterSentences:
+class IterSentence:
     def __init__(self, data_path):
         self.data_path = data_path
 
+    # multi-threads unsafe
     def __iter__(self):
         with os.scandir(self.data_path) as dir_entries:
             for dir_entry in dir_entries:
@@ -76,7 +84,7 @@ class IterSentences:
                         yield sentence
 
 
-class IterSentencesFlat:
+class IterSentenceFlat:
     def __init__(self, iterable):
         self.iterable = iterable
 
@@ -89,7 +97,7 @@ class IterSentencesFlat:
             yield flat_sentence
 
 
-class IterSentencesStr:
+class IterSentenceStr:
     def __init__(self, iterable):
         self.iterable = iterable
 
@@ -99,7 +107,7 @@ class IterSentencesStr:
             # yield [str(word) for word in sentence]
 
 
-class IterSentencesOpcode:
+class IterSentenceOpcode:
     def __init__(self, iterable):
         self.iterable = iterable
 
@@ -108,7 +116,7 @@ class IterSentencesOpcode:
             yield [insn[0] for insn in sentence]
 
 
-class IterSentencesPickleable:
+class IterSentencePickleable:
     def __init__(self, data_path: str):
         self.data_path = data_path
         self.dir_list = os.listdir(self.data_path)
@@ -176,7 +184,107 @@ def get_latest_file_by_time(dir_path, pattern='*'):
 
 
 def get_latest_file_by_name(dir_path, pattern='*'):
+    """
+    :return:
+        str: full path
+    """
     files = glob.glob(os.path.join(dir_path, pattern))
     if not files:
         return None
     return max(files, key=lambda x: int(os.path.basename(x)))
+
+
+def clip_pad_mask(batch_data, pad_token=TOKEN_MAX + 1):
+    """
+    batch_data: list of batch samples
+        [[[insn_id,...], [...]], [[...], ...], ...]
+
+    :return:
+        padded_insn_tensor: [batch_size, max_func_num, max_insn_len]
+        attn_mask_func: [batch_size, max_func_num]，0 for padding, 1 for valid
+        attn_mask_insn: [batch_size, max_func_num, max_insn_len]，0 for padding, 1 for valid
+    """
+    batch_size = len(batch_data)
+    func_nums = [len(func_list) for func_list in batch_data]
+    max_func_num = max(func_nums)
+    max_func_num = min(max_func_num, MAX_SEQ_LEN_FUNCS)
+
+    max_func_len = 0
+    for sample in batch_data:
+        for func in sample:
+            max_func_len = max(max_func_len, len(func))
+    max_func_len = min(max_func_len, MAX_SEQ_LEN_INSNS)
+
+    padded_insn_tensor = torch.full(
+        (batch_size, max_func_num, max_func_len), pad_token, dtype=torch.long
+    )
+
+    attn_mask_insn = torch.zeros((batch_size, max_func_num, max_func_len), dtype=torch.bool)
+    attn_mask_func = torch.zeros((batch_size, max_func_num), dtype=torch.bool)
+
+    for i, sample in enumerate(batch_data):
+        sample.sort(key=len, reverse=True)
+        for j, func in enumerate(sample[:max_func_num]):
+            length = len(func)
+            length = min(length, max_func_len)
+            padded_insn_tensor[i, j, :length] = torch.tensor(func[:length], dtype=torch.long)
+            attn_mask_insn[i, j, :length] = True
+            attn_mask_func[i, j] = True
+
+    return padded_insn_tensor, attn_mask_func, attn_mask_insn
+
+
+class IterDataset(IterableDataset):
+    def __init__(self, data_path, label_path, shuffle=True):
+        self.data_path = data_path
+        self.shuffle = shuffle
+        self.label_dict = {}
+        with open(label_path, 'r', encoding='utf-8') as f:
+            reader = csv.reader(f)
+            reader = iter(reader)
+            next(reader)
+            for row in reader:
+                self.label_dict[row[0]] = int(row[1]) - 1  # 0-8
+
+    def __iter__(self):
+        dir_names = os.listdir(self.data_path)
+        if self.shuffle:
+            random.shuffle(dir_names)
+
+        for dir_name in dir_names:
+            label = self.label_dict[dir_name]
+
+            sentences = []
+            dir_path = os.path.join(self.data_path, dir_name)
+            file_names = os.listdir(dir_path)
+            for file_name in file_names:
+                file_path = os.path.join(dir_path, file_name)
+                with open(file_path, 'rb') as f:
+                    sentence = pickle.load(f)
+                    sentences.append(sentence)
+            yield sentences, label
+
+
+class IterDatasetFlat(IterDataset):
+    def __init__(self, data_path, label_path, shuffle=True):
+        super().__init__(data_path, label_path, shuffle=shuffle)
+
+    def __iter__(self):
+        for sentences, label in super().__iter__():
+            flat_sentences = []
+            for sentence in sentences:
+                flat_sentence = []
+                for insn in sentence:
+                    flat_sentence.extend(insn)
+                    flat_sentence.append(0)
+                flat_sentences.append(flat_sentence)
+            yield flat_sentences, label
+
+
+class IterDatasetOpcode(IterDataset):
+    def __init__(self, data_path, label_path, shuffle=True):
+        super().__init__(data_path, label_path, shuffle=shuffle)
+
+    def __iter__(self):
+        for sentences, label in super().__iter__():
+            yield [[insn[0] for insn in sentence] for sentence in sentences], label
