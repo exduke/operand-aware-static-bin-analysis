@@ -13,6 +13,7 @@ import glob
 import torch
 from torch.utils.data import IterableDataset
 import csv
+from config import *
 
 '''
 X86_INS_: 0-1524, X86_OP_: 0-3, X86_OP_INVALID: 0, X86_OP_IMM: 2, X86_OP_MEM: 3
@@ -25,9 +26,6 @@ TOKEN_OFFSET_OP = max(getattr(x86_const, name) for name in dir(x86_const) if nam
 TOKEN_OFFSET_REG = TOKEN_OFFSET_OP + max(
     getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_OP_'))
 TOKEN_MAX = TOKEN_OFFSET_REG + max(getattr(x86_const, name) for name in dir(x86_const) if name.startswith('X86_REG_'))
-
-MAX_SEQ_LEN_FUNCS = 64
-MAX_SEQ_LEN_INSNS = 512
 
 
 # class DelayKeyboardInterrupt:
@@ -191,7 +189,7 @@ def get_latest_file_by_name(dir_path, pattern='*'):
     files = glob.glob(os.path.join(dir_path, pattern))
     if not files:
         return None
-    return max(files, key=lambda x: int(os.path.basename(x)))
+    return max(files, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
 
 
 def clip_pad_mask(batch_data, pad_token=TOKEN_MAX + 1):
@@ -207,13 +205,13 @@ def clip_pad_mask(batch_data, pad_token=TOKEN_MAX + 1):
     batch_size = len(batch_data)
     func_nums = [len(func_list) for func_list in batch_data]
     max_func_num = max(func_nums)
-    max_func_num = min(max_func_num, MAX_SEQ_LEN_FUNCS)
+    max_func_num = min(max_func_num, MAX_SEQ_LEN_PROG)
 
     max_func_len = 0
     for sample in batch_data:
         for func in sample:
             max_func_len = max(max_func_len, len(func))
-    max_func_len = min(max_func_len, MAX_SEQ_LEN_INSNS)
+    max_func_len = min(max_func_len, MAX_SEQ_LEN_FUNC)
 
     padded_insn_tensor = torch.full(
         (batch_size, max_func_num, max_func_len), pad_token, dtype=torch.long
@@ -288,3 +286,15 @@ class IterDatasetOpcode(IterDataset):
     def __iter__(self):
         for sentences, label in super().__iter__():
             yield [[insn[0] for insn in sentence] for sentence in sentences], label
+
+
+def score(logits, labels):
+    true_logit = logits.gather(1, labels.unsqueeze(1)).squeeze(1)
+    logits_clone = logits.clone()
+    logits_clone[range(len(labels)), labels] = float('-inf')
+    max_others = logits_clone.max(dim=1).values
+    preds = torch.argmax(logits, dim=1)
+    correct = preds == labels
+    confidence = torch.where(correct, true_logit - max_others, -(max_others - true_logit)).mean().item()
+    acc = correct.float().mean().item()
+    return acc, confidence

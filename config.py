@@ -1,0 +1,30 @@
+"""
+@describe:
+@fileName: config.py
+@time    : 2025/7/18 19:59
+@author  : duke
+"""
+
+# func encoder
+MAX_SEQ_LEN_FUNC = 512
+NUM_LAYER_FUNC = 4
+NUM_AGG_TOKEN_ENCODER_FUNC = 4
+DIM_FEEDFORWARD_FUNC = 256
+DROP_OUT_FUNC = 0.1
+N_HEAD_FUNC = 4
+
+# prog encoder
+MAX_SEQ_LEN_PROG = 64
+NUM_LAYER_PROG = 4
+NUM_AGG_TOKEN_ENCODER_PROG = 4
+DIM_FEEDFORWARD_PROG = 256
+DROP_OUT_PROG = 0.1
+N_HEAD_PROG = 4
+
+# cls
+NUM_LAYER_CLS = 2
+NUM_CLASSES = 9
+DROP_OUT_CLS = 0.1
+
+# train
+OPTIMIZER_LR = 1e-3
