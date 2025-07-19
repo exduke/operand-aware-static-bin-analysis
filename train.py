@@ -34,7 +34,7 @@ if __name__ == '__main__':
     parser.add_argument('--w2v_path', '-w', type=str, required=True)
     parser.add_argument('--batch_size', '-b', type=int, default=8)
     parser.add_argument('--num_workers', '-n', type=int, default=1)
-    parser.add_argument('--epoch', '-e', type=int, default=10)
+    parser.add_argument('--epoch', '-e', type=int, default=30)
 
     args = parser.parse_args()
 
@@ -61,6 +61,7 @@ if __name__ == '__main__':
                 if name.startswith('__'):
                     continue
                 f.write(f'{name}: {getattr(config, name)}\n')
+            f.write('\n')
 
     weight = get_latest_file_by_name(output_dir, pattern='*.pth')
     if weight:

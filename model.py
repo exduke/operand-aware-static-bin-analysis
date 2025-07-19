@@ -33,7 +33,7 @@ class FunctionEncoder(nn.Module):
             dropout=DROP_OUT_FUNC, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_FUNC)
-        self.agg_tokens = nn.Parameter(torch.zeros(1, agg_token_num, emb_dim))
+        self.agg_tokens = nn.Parameter(torch.randn(1, agg_token_num, emb_dim) * 0.02)
         self.agg_token_num = agg_token_num
         self.emb_dim = emb_dim
 
@@ -74,7 +74,7 @@ class ProgramEncoder(nn.Module):
             dropout=DROP_OUT_PROG, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_PROG)
-        self.agg_tokens = nn.Parameter(torch.zeros(1, agg_token_num, d_model))
+        self.agg_tokens = nn.Parameter(torch.randn(1, agg_token_num, d_model) * 0.02)
         self.agg_token_num = agg_token_num
 
     @staticmethod
@@ -113,32 +113,29 @@ class Classifier(nn.Module):
     def __init__(self, d_model, num_layer=NUM_LAYER_CLS, num_classes=NUM_CLASSES):
         super().__init__()
         self.linear1 = nn.Linear(d_model, d_model)
-        self.norm1 = nn.LayerNorm(d_model)
+        # self.norm1 = nn.LayerNorm(d_model)
         self.act1 = nn.GELU()
-        self.drop1 = nn.Dropout(0.1)
+        self.drop1 = nn.Dropout(DROP_OUT_CLS)
 
         layers = []
-
         for _ in range(num_layer):
+            # layers.append(nn.LayerNorm(d_model))
             layers.append(nn.Linear(d_model, d_model // 2))
             layers.append(nn.GELU())
-            layers.append(nn.Dropout(0.1))
-            layers.append(nn.LayerNorm(d_model // 2))
+            layers.append(nn.Dropout(DROP_OUT_CLS))
             d_model //= 2
-
         layers.append(nn.Linear(d_model, num_classes))
 
         self.net2 = nn.Sequential(*layers)
 
     def forward(self, x):
-        residual = x
+        # residual = x
+        # x = self.norm1(x)
         x = self.linear1(x)
         x = self.act1(x)
         x = self.drop1(x)
-        x = x + residual
-        x = self.norm1(x)
+        # x = x + residual
 
-        # Linear → GELU → Dropout → LayerNorm -> Linear
         x = self.net2(x)
 
         return x
