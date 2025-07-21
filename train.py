@@ -132,13 +132,6 @@ if __name__ == '__main__':
             # acc, conf = score(torch.cat(total_logits, dim=0), torch.cat(total_labels, dim=0))
             # bar.set_postfix(loss=loss, acc=acc, conf=conf)
 
-        torch.save({
-            'model_state_dict': model.state_dict(),
-            'optimizer_state_dict': optimizer.state_dict(),
-            'scheduler_state_dict': scheduler.state_dict(),
-            'epoch': epoch,
-        }, os.path.join(output_dir, f"{epoch}.pth"))
-
         total_logits = torch.cat(total_logits, dim=0)
         total_labels = torch.cat(total_labels, dim=0)
         acc, conf = score(total_logits, total_labels)
@@ -147,6 +140,13 @@ if __name__ == '__main__':
         scheduler.step(acc)
         # lr = scheduler.get_last_lr()
         lr = optimizer.param_groups[0]['lr']
+
+        torch.save({
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'scheduler_state_dict': scheduler.state_dict(),
+            'epoch': epoch,
+        }, os.path.join(output_dir, f"{epoch}.pth"))
 
         with open(log_path, 'a') as f:
             f.write(
