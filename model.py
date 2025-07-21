@@ -22,20 +22,38 @@ from config import *
 #     return pooled
 
 
-class FunctionEncoder(nn.Module):
-    def __init__(self, w2v, emb_dim, max_seq_len=MAX_SEQ_LEN_FUNC, agg_token_num=NUM_AGG_TOKEN_ENCODER_FUNC):
+class AttnPooling(nn.Module):
+    def __init__(self, dim, num_queries=1, num_heads=4):
         super().__init__()
-        # emb_dim = w2v.size(1)
-        self.token_emb = nn.Embedding.from_pretrained(w2v, freeze=False)
-        self.pos_emb = nn.Embedding(max_seq_len + agg_token_num, emb_dim)
+        self.query = nn.Parameter(torch.randn(1, num_queries, dim) * 0.02)
+        self.attn = nn.MultiheadAttention(embed_dim=dim, num_heads=num_heads, batch_first=True)
+        self.norm = nn.LayerNorm(dim * num_queries)
+
+    def forward(self, x, attn_mask):
+        batch = x.size(0)
+        query = self.query.expand(batch, -1, -1)
+        x, _ = self.attn(query, x, x, key_padding_mask=attn_mask)  # [batch, num_queries, dim]
+        x = x.reshape(batch, -1)  # [batch, num_queries * dim]
+        x = self.norm(x)
+        return x
+
+
+class FunctionEncoder(nn.Module):
+    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None, max_seq_len=MAX_SEQ_LEN_FUNC,
+                 num_queries_pool=NUM_QUERIES_POOL_FUNC):
+        super().__init__()
+        self.token_emb = nn.Embedding(num_vocabs, emb_dim)
+        if pretrained_w2v is not None:
+            # self.token_emb = nn.Embedding.from_pretrained(pretrained_w2v, freeze=False)
+            self.token_emb.weight.data.copy_(pretrained_w2v)
+            self.token_emb.weight.requires_grad = True
+        self.pos_emb = nn.Embedding(max_seq_len, emb_dim)
         encoder_layer = nn.TransformerEncoderLayer(
-            d_model=emb_dim, nhead=N_HEAD_FUNC, dim_feedforward=DIM_FEEDFORWARD_FUNC, activation="gelu",
+            d_model=emb_dim, nhead=NUM_HEAD_FUNC, dim_feedforward=DIM_FEEDFORWARD_FUNC, activation="gelu",
             dropout=DROP_OUT_FUNC, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_FUNC)
-        self.agg_tokens = nn.Parameter(torch.randn(1, agg_token_num, emb_dim) * 0.02)
-        self.agg_token_num = agg_token_num
-        self.emb_dim = emb_dim
+        self.pool = AttnPooling(emb_dim, num_queries=num_queries_pool, num_heads=NUM_HEAD_FUNC)
 
     def forward(self, x, attn_mask):
         batch, seq_len = x.shape
@@ -43,39 +61,29 @@ class FunctionEncoder(nn.Module):
         # emb
         x = self.token_emb(x)  # batch, seq_len, emb_dim
 
-        # agg
-        agg_tokens = self.agg_tokens.expand(batch, self.agg_token_num, -1)
-        x = torch.cat([agg_tokens, x], dim=1)  # batch, seq_len + agg_token_num, emb_dim
-        attn_mask = torch.cat(
-            [torch.zeros((batch, self.agg_token_num), dtype=attn_mask.dtype, device=attn_mask.device), attn_mask],
-            dim=1)
-
         # pos
-        pos = torch.arange(0, seq_len + self.agg_token_num, device=x.device).unsqueeze(0)
-        x = x + self.pos_emb(pos)  # batch, seq_len + agg_token_num, emb_dim
+        pos = torch.arange(0, seq_len, device=x.device).unsqueeze(0)
+        x = x + self.pos_emb(pos)  # batch, seq_len, emb_dim
 
         # encode
-        x = self.encoder(x, src_key_padding_mask=attn_mask)  # batch, seq_len + agg_token_num, emb_dim
+        x = self.encoder(x, src_key_padding_mask=attn_mask)  # batch, seq_len, emb_dim
 
-        # agg
-        x = x[:, :self.agg_token_num, :]  # batch, agg_token_num, emb_dim
-        x = x.view(batch, self.emb_dim * self.agg_token_num)  # batch, agg_token_num * emb_dim
+        # pool
+        x = self.pool(x, attn_mask)  # batch, num_queries_pool * emb_dim
 
-        return x  # batch, agg_token_num * emb_dim
+        return x  # batch, num_queries_pool * emb_dim
 
 
 class ProgramEncoder(nn.Module):
-    def __init__(self, d_model, max_seq_len=MAX_SEQ_LEN_PROG, agg_token_num=NUM_AGG_TOKEN_ENCODER_PROG):
+    def __init__(self, d_model, max_seq_len=MAX_SEQ_LEN_PROG, num_queries_pool=NUM_QUERIES_POOL_PROG):
         super().__init__()
-        self.pos_embedding = nn.Parameter(self._get_pos_encoding(max_seq_len + agg_token_num, d_model),
-                                          requires_grad=False)
+        self.pos_embedding = nn.Parameter(self._get_pos_encoding(max_seq_len, d_model), requires_grad=False)
         encoder_layer = nn.TransformerEncoderLayer(
-            d_model=d_model, nhead=N_HEAD_PROG, dim_feedforward=DIM_FEEDFORWARD_PROG, activation="gelu",
+            d_model=d_model, nhead=NUM_HEAD_PROG, dim_feedforward=DIM_FEEDFORWARD_PROG, activation="gelu",
             dropout=DROP_OUT_PROG, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_PROG)
-        self.agg_tokens = nn.Parameter(torch.randn(1, agg_token_num, d_model) * 0.02)
-        self.agg_token_num = agg_token_num
+        self.pool = AttnPooling(d_model, num_queries=num_queries_pool, num_heads=NUM_HEAD_PROG)
 
     @staticmethod
     def _get_pos_encoding(max_len, dim):
@@ -89,33 +97,25 @@ class ProgramEncoder(nn.Module):
     def forward(self, x, attn_mask):
         batch, seq_len, d_model = x.shape
 
-        # agg
-        agg_tokens = self.agg_tokens.expand(batch, self.agg_token_num, -1)
-        x = torch.cat([agg_tokens, x], dim=1)  # batch, seq_len + agg_token_num, d_model
-        attn_mask = torch.cat(
-            [torch.zeros((batch, self.agg_token_num), dtype=attn_mask.dtype, device=attn_mask.device), attn_mask],
-            dim=1)
-
         # pos
-        x = x + self.pos_embedding[:, :seq_len + self.agg_token_num, :]  # batch, seq_len + agg_token_num, d_model
+        x = x + self.pos_embedding[:, :seq_len, :]  # batch, seq_len, d_model
 
         # encode
-        x = self.encoder(x, src_key_padding_mask=attn_mask)  # batch, seq_len + agg_token_num, d_model
+        x = self.encoder(x, src_key_padding_mask=attn_mask)  # batch, seq_len, d_model
 
-        # agg
-        x = x[:, :self.agg_token_num, :]  # batch, agg_token_num, d_model
-        x = x.view(batch, self.agg_token_num * d_model)
+        # pool
+        x = self.pool(x, attn_mask)  # batch, num_queries_pool * d_model
 
-        return x  # batch, agg_token_num * d_model
+        return x  # batch, num_queries_pool * d_model
 
 
 class Classifier(nn.Module):
     def __init__(self, d_model, num_layer=NUM_LAYER_CLS, num_classes=NUM_CLASSES):
         super().__init__()
         self.linear1 = nn.Linear(d_model, d_model)
-        # self.norm1 = nn.LayerNorm(d_model)
         self.act1 = nn.GELU()
         self.drop1 = nn.Dropout(DROP_OUT_CLS)
+        # self.norm1 = nn.LayerNorm(d_model)
 
         layers = []
         for _ in range(num_layer):
@@ -129,12 +129,13 @@ class Classifier(nn.Module):
         self.net2 = nn.Sequential(*layers)
 
     def forward(self, x):
+        # post-norm
         # residual = x
-        # x = self.norm1(x)
         x = self.linear1(x)
         x = self.act1(x)
         x = self.drop1(x)
         # x = x + residual
+        # x = self.norm1(x)
 
         x = self.net2(x)
 
@@ -142,18 +143,18 @@ class Classifier(nn.Module):
 
 
 class MainNet(nn.Module):
-    def __init__(self, w2v, emb_dim, max_seq_len_func=MAX_SEQ_LEN_FUNC, max_seq_len_prog=MAX_SEQ_LEN_PROG,
-                 agg_token_num_func=NUM_AGG_TOKEN_ENCODER_FUNC, agg_token_num_prog=NUM_AGG_TOKEN_ENCODER_PROG,
+    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None,
+                 max_seq_len_func=MAX_SEQ_LEN_FUNC, max_seq_len_prog=MAX_SEQ_LEN_PROG,
+                 num_queries_pool_func=NUM_QUERIES_POOL_FUNC, num_queries_pool_prog=NUM_QUERIES_POOL_PROG,
                  num_layer_cls=NUM_LAYER_CLS, num_classes=NUM_CLASSES):
         super().__init__()
-        self.encoder_func = FunctionEncoder(w2v, emb_dim,
-                                            max_seq_len=max_seq_len_func, agg_token_num=agg_token_num_func)
-        self.encoder_prog = ProgramEncoder(emb_dim * agg_token_num_func,
-                                           max_seq_len=max_seq_len_prog, agg_token_num=agg_token_num_prog)
-        self.cls_head = Classifier(emb_dim * agg_token_num_func * agg_token_num_prog,
+        self.encoder_func = FunctionEncoder(emb_dim, num_vocabs, pretrained_w2v=pretrained_w2v,
+                                            max_seq_len=max_seq_len_func,
+                                            num_queries_pool=num_queries_pool_func)
+        self.encoder_prog = ProgramEncoder(emb_dim * num_queries_pool_func,
+                                           max_seq_len=max_seq_len_prog, num_queries_pool=num_queries_pool_prog)
+        self.cls_head = Classifier(emb_dim * num_queries_pool_func * num_queries_pool_prog,
                                    num_layer=num_layer_cls, num_classes=num_classes)
-        self.norm1 = nn.LayerNorm(emb_dim * agg_token_num_func)
-        self.norm2 = nn.LayerNorm(emb_dim * agg_token_num_func * agg_token_num_prog)
 
     def forward(self, x, attn_mask_func, attn_mask_insn):
         batch_size, func_num, insn_seq_len = x.shape
@@ -175,9 +176,7 @@ class MainNet(nn.Module):
         all_func_emb[flat_idx] = valid_func_emb
         all_func_emb = all_func_emb.view(batch_size, func_num, -1)
 
-        all_func_emb = self.norm1(all_func_emb)
         prog_emb = self.encoder_prog(all_func_emb, ~attn_mask_func)
-        prog_emb = self.norm2(prog_emb)
 
         logits = self.cls_head(prog_emb)
 

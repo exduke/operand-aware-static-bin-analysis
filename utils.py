@@ -192,7 +192,7 @@ def get_latest_file_by_name(dir_path, pattern='*'):
     return max(files, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
 
 
-def clip_pad_mask(batch_data, pad_token=TOKEN_MAX + 1):
+def clip_pad_mask(batch_data, pad_token=-1):
     """
     batch_data: list of batch samples
         [[[insn_id,...], [...]], [[...], ...], ...]
