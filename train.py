@@ -9,7 +9,7 @@ import os
 from gensim.models import Word2Vec
 from torch.utils.data import DataLoader
 from model import MainNet
-from utils import clip_pad_mask, IterDatasetFlat, TOKEN_MAX, get_latest_file_by_name, score
+from utils import clip_pad_mask, IterDatasetFlat, TOKEN_MAX, get_latest_file_by_name, score, IterDatasetOpcode
 import torch
 from torch import nn, optim
 from torch.optim import lr_scheduler
@@ -36,13 +36,16 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', '-b', type=int, default=8)
     parser.add_argument('--num_workers', '-n', type=int, default=1)
     parser.add_argument('--epoch', '-e', type=int, default=30)
+    parser.add_argument('--opcode_only', action='store_true')
+    parser.add_argument('--pool', '-p', type=str, default='attn')
 
     args = parser.parse_args()
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     # device = 'cpu'
 
-    dataset = IterDatasetFlat(args.data_dir, args.label_path)
+    dataset = IterDatasetOpcode(args.data_dir, args.label_path) \
+        if args.opcode_only else IterDatasetFlat(args.data_dir, args.label_path)
     dataloader = DataLoader(dataset, batch_size=args.batch_size, collate_fn=collate_fn, num_workers=args.num_workers)
     total = len(os.listdir(args.data_dir))
 
@@ -51,8 +54,8 @@ if __name__ == '__main__':
     num_vocabs = TOKEN_MAX + 2  # 0-TOKEN_MAX+1
 
     output_dir = ''.join([str(getattr(config, name)) for name in dir(config) if not name.startswith('__')])
-    output_dir = hashlib.md5(output_dir.encode('utf-8')).hexdigest()
-    output_dir = os.path.join(args.output_dir, output_dir)
+    output_dir = hashlib.md5(output_dir.encode('utf-8')).hexdigest()[:8]
+    output_dir = os.path.join(args.output_dir, f'{'opcode' if args.opcode_only else 'insn'}_{args.pool}_{output_dir}')
     os.makedirs(output_dir, exist_ok=True)
 
     # log
@@ -70,7 +73,7 @@ if __name__ == '__main__':
     if check_point:
         check_point = torch.load(check_point, weights_only=True)
         epoch = check_point['epoch']
-        model = MainNet(emb_dim, num_vocabs)
+        model = MainNet(emb_dim, num_vocabs, pool=args.pool)
         model.load_state_dict(check_point['model_state_dict'])
     else:
         epoch = 0
@@ -79,7 +82,7 @@ if __name__ == '__main__':
         keys = wv.index_to_key
         for key in keys:
             w2v[int(key)] = torch.from_numpy(wv[key].copy())
-        model = MainNet(emb_dim, num_vocabs, pretrained_w2v=w2v)
+        model = MainNet(emb_dim, num_vocabs, pretrained_w2v=w2v, pool=args.pool)
 
     model = model.to(device)
 
@@ -150,4 +153,4 @@ if __name__ == '__main__':
 
         with open(log_path, 'a') as f:
             f.write(
-                f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | Lr: {lr} \n')
+                f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | Lr: {lr:.2e} \n')

@@ -10,16 +10,16 @@ import torch.nn as nn
 from config import *
 
 
-# def masked_mean_pooling(x, mask):
-#     # attn_mask: 0 for padding, 1 for valid, [batch, seq_len]
-#     mask = mask.unsqueeze(-1).type(x.dtype)
-#
-#     x_masked = x * mask
-#     summed = x_masked.sum(dim=1)
-#     count = mask.sum(dim=1)
-#
-#     pooled = summed / count.clamp(min=1)
-#     return pooled
+def masked_mean_pooling(x, mask):
+    # attn_mask: 0 for padding, 1 for valid, [batch, seq_len]
+    mask = mask.unsqueeze(-1).type(x.dtype)
+
+    x_masked = x * mask
+    summed = x_masked.sum(dim=1)
+    count = mask.sum(dim=1)
+
+    pooled = summed / count.clamp(min=1)
+    return pooled
 
 
 class AttnPooling(nn.Module):
@@ -39,8 +39,7 @@ class AttnPooling(nn.Module):
 
 
 class FunctionEncoder(nn.Module):
-    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None, max_seq_len=MAX_SEQ_LEN_FUNC,
-                 num_queries_pool=NUM_QUERIES_POOL_FUNC):
+    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None, max_seq_len=MAX_SEQ_LEN_FUNC, pool=None):
         super().__init__()
         self.token_emb = nn.Embedding(num_vocabs, emb_dim)
         if pretrained_w2v is not None:
@@ -53,7 +52,7 @@ class FunctionEncoder(nn.Module):
             dropout=DROP_OUT_FUNC, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_FUNC)
-        self.pool = AttnPooling(emb_dim, num_queries=num_queries_pool, num_heads=NUM_HEAD_FUNC)
+        self.pool = pool
 
     def forward(self, x, attn_mask):
         batch, seq_len = x.shape
@@ -75,7 +74,7 @@ class FunctionEncoder(nn.Module):
 
 
 class ProgramEncoder(nn.Module):
-    def __init__(self, d_model, max_seq_len=MAX_SEQ_LEN_PROG, num_queries_pool=NUM_QUERIES_POOL_PROG):
+    def __init__(self, d_model, max_seq_len=MAX_SEQ_LEN_PROG, pool=None):
         super().__init__()
         self.pos_embedding = nn.Parameter(self._get_pos_encoding(max_seq_len, d_model), requires_grad=False)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -83,7 +82,7 @@ class ProgramEncoder(nn.Module):
             dropout=DROP_OUT_PROG, batch_first=True
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=NUM_LAYER_PROG)
-        self.pool = AttnPooling(d_model, num_queries=num_queries_pool, num_heads=NUM_HEAD_PROG)
+        self.pool = pool
 
     @staticmethod
     def _get_pos_encoding(max_len, dim):
@@ -143,18 +142,31 @@ class Classifier(nn.Module):
 
 
 class MainNet(nn.Module):
-    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None,
+    def __init__(self, emb_dim, num_vocabs, pretrained_w2v=None, pool='',
                  max_seq_len_func=MAX_SEQ_LEN_FUNC, max_seq_len_prog=MAX_SEQ_LEN_PROG,
                  num_queries_pool_func=NUM_QUERIES_POOL_FUNC, num_queries_pool_prog=NUM_QUERIES_POOL_PROG,
                  num_layer_cls=NUM_LAYER_CLS, num_classes=NUM_CLASSES):
         super().__init__()
-        self.encoder_func = FunctionEncoder(emb_dim, num_vocabs, pretrained_w2v=pretrained_w2v,
+        if pool == 'mean':
+            pool_func = masked_mean_pooling
+            pool_prog = masked_mean_pooling
+            d_model_prog = emb_dim
+            d_model_cls = emb_dim
+        elif pool == 'attn':
+            pool_func = AttnPooling(emb_dim, num_queries_pool_func)
+            pool_prog = AttnPooling(emb_dim * num_queries_pool_func, num_queries_pool_prog)
+            d_model_prog = emb_dim * num_queries_pool_func
+            d_model_cls = d_model_prog * num_queries_pool_prog
+        else:
+            raise RuntimeError('unknown pool')
+        self.encoder_func = FunctionEncoder(emb_dim, num_vocabs,
+                                            pretrained_w2v=pretrained_w2v,
                                             max_seq_len=max_seq_len_func,
-                                            num_queries_pool=num_queries_pool_func)
-        self.encoder_prog = ProgramEncoder(emb_dim * num_queries_pool_func,
-                                           max_seq_len=max_seq_len_prog, num_queries_pool=num_queries_pool_prog)
-        self.cls_head = Classifier(emb_dim * num_queries_pool_func * num_queries_pool_prog,
-                                   num_layer=num_layer_cls, num_classes=num_classes)
+                                            pool=pool_func)
+        self.encoder_prog = ProgramEncoder(d_model_prog,
+                                           max_seq_len=max_seq_len_prog,
+                                           pool=pool_prog)
+        self.cls_head = Classifier(d_model_cls, num_layer=num_layer_cls, num_classes=num_classes)
 
     def forward(self, x, attn_mask_func, attn_mask_insn):
         batch_size, func_num, insn_seq_len = x.shape
