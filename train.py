@@ -9,7 +9,7 @@ import os
 from gensim.models import Word2Vec
 from torch.utils.data import DataLoader
 from model import MainNet
-from utils import clip_pad_mask, IterDatasetFlat, TOKEN_MAX, get_latest_file_by_name, score, IterDatasetOpcode
+from utils import IterDatasetFlat, IterDatasetOpcode, TOKEN_MAX, get_latest_file_by_name, score, collate_fn
 import torch
 from torch import nn, optim
 from torch.optim import lr_scheduler
@@ -18,26 +18,18 @@ from config import *
 import config
 import hashlib
 
-
-def collate_fn(batch):
-    data = [item[0] for item in batch]
-    labels = [item[1] for item in batch]
-    padded_data, attn_mask_func, attn_mask_insn = clip_pad_mask(data, pad_token=TOKEN_MAX + 1)
-    labels = torch.tensor(labels, dtype=torch.long)
-    return padded_data, attn_mask_func, attn_mask_insn, labels
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--data_dir', '-d', type=str, required=True)
     parser.add_argument('--label_path', '-l', type=str, required=True)
     parser.add_argument('--output_dir', '-o', type=str, required=True)
     parser.add_argument('--w2v_path', '-w', type=str, required=True)
-    parser.add_argument('--batch_size', '-b', type=int, default=8)
+    parser.add_argument('--batch_size', '-b', type=int, default=4)
     parser.add_argument('--num_workers', '-n', type=int, default=1)
-    parser.add_argument('--epoch', '-e', type=int, default=30)
+    parser.add_argument('--epoch', '-e', type=int, default=100)
     parser.add_argument('--opcode_only', action='store_true')
     parser.add_argument('--pool', '-p', type=str, default='attn')
+    parser.add_argument('--detailed_bar', action='store_true')
 
     args = parser.parse_args()
 
@@ -55,7 +47,8 @@ if __name__ == '__main__':
 
     output_dir = ''.join([str(getattr(config, name)) for name in dir(config) if not name.startswith('__')])
     output_dir = hashlib.md5(output_dir.encode('utf-8')).hexdigest()[:8]
-    output_dir = os.path.join(args.output_dir, f'{'opcode' if args.opcode_only else 'insn'}_{args.pool}_{output_dir}')
+    output_dir = os.path.join(args.output_dir,
+                              f'{'opcode' if args.opcode_only else 'insn'}_{args.pool}_emb{emb_dim}_{output_dir}')
     os.makedirs(output_dir, exist_ok=True)
 
     # log
@@ -131,13 +124,14 @@ if __name__ == '__main__':
             total_logits.append(logits)
             total_labels.append(labels)
 
-            # loss = sum(total_loss) / len(total_loss)
-            # acc, conf = score(torch.cat(total_logits, dim=0), torch.cat(total_labels, dim=0))
-            # bar.set_postfix(loss=loss, acc=acc, conf=conf)
+            # if args.detailed_bar:  # bad IF-JUDGMENT, causing waste
+            #     loss = sum(total_loss) / len(total_loss)
+            #     acc, conf, f1 = score(torch.cat(total_logits, dim=0), torch.cat(total_labels, dim=0))
+            #     bar.set_postfix(loss=loss, acc=acc, conf=conf, f1=f1)
 
         total_logits = torch.cat(total_logits, dim=0)
         total_labels = torch.cat(total_labels, dim=0)
-        acc, conf = score(total_logits, total_labels)
+        acc, conf, f1 = score(total_logits, total_labels)
         loss = sum(total_loss) / len(total_loss)
 
         scheduler.step(acc)
@@ -153,4 +147,6 @@ if __name__ == '__main__':
 
         with open(log_path, 'a') as f:
             f.write(
-                f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | Lr: {lr:.2e} \n')
+                f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e} \n')
+
+        tqdm.write(f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e}')

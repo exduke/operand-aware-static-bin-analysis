@@ -250,6 +250,8 @@ if __name__ == '__main__':
     last_i = None
     atexit.register(lambda: print(f'last_i: {last_i}'))
 
+    total_weight = args.train_weight + 1
+
     for i in tqdm_bar:
         with DelayKeyboardInterrupt():
             last_i = i
@@ -258,7 +260,7 @@ if __name__ == '__main__':
             with warnings.catch_warnings(record=True) as ws:
                 warnings.simplefilter('always')
 
-                dir_path = os.path.join(train_dir, name) if i % args.train_weight else os.path.join(test_dir, name)
+                dir_path = os.path.join(train_dir, name) if i % total_weight else os.path.join(test_dir, name)
                 os.makedirs(dir_path, exist_ok=True)
 
                 try:

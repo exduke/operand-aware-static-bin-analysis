@@ -288,13 +288,63 @@ class IterDatasetOpcode(IterDataset):
             yield [[insn[0] for insn in sentence] for sentence in sentences], label
 
 
-def score(logits, labels):
-    true_logit = logits.gather(1, labels.unsqueeze(1)).squeeze(1)
-    logits_clone = logits.clone()
-    logits_clone[range(len(labels)), labels] = float('-inf')
-    max_others = logits_clone.max(dim=1).values
+def score(logits, labels, num_classes=NUM_CLASSES):
+    # ---------- Acc Conf ----------
+    if num_classes is None:
+        num_classes = logits.size(1)
+
+    probs = torch.softmax(logits, dim=1)
+    true_prob = probs.gather(1, labels.unsqueeze(1)).squeeze(1)
+
+    probs_clone = probs.clone()
+    probs_clone[range(len(labels)), labels] = 0.0
+    max_others_prob = probs_clone.max(dim=1).values
+
     preds = torch.argmax(logits, dim=1)
     correct = preds == labels
-    confidence = torch.where(correct, true_logit - max_others, -(max_others - true_logit)).mean().item()
+
+    conf = torch.where(correct,
+                       true_prob / (true_prob + max_others_prob),
+                       -max_others_prob / (true_prob + max_others_prob)
+                       ).mean().item()
+
     acc = correct.float().mean().item()
-    return acc, confidence
+
+    # ---------- F1 ----------
+    f1_per_class = []
+    for c in range(num_classes):
+        tp = ((preds == c) & (labels == c)).sum().item()
+        fp = ((preds == c) & (labels != c)).sum().item()
+        fn = ((preds != c) & (labels == c)).sum().item()
+
+        if tp + fp == 0:
+            precision = 0.0
+        else:
+            precision = tp / (tp + fp)
+
+        if tp + fn == 0:
+            recall = 0.0
+        else:
+            recall = tp / (tp + fn)
+
+        if precision + recall == 0:
+            f1 = 0.0
+        else:
+            f1 = 2 * precision * recall / (precision + recall)
+
+        f1_per_class.append(f1)
+
+    f1_macro = sum(f1_per_class) / num_classes
+
+    return acc, conf, f1_macro
+
+
+def collate_fn(batch):
+    """
+    defined for dataloader
+    """
+    data = [item[0] for item in batch]
+    labels = [item[1] for item in batch]
+    padded_data, attn_mask_func, attn_mask_insn = clip_pad_mask(data, pad_token=TOKEN_MAX + 1)
+    labels = torch.tensor(labels, dtype=torch.long)
+    return padded_data, attn_mask_func, attn_mask_insn, labels

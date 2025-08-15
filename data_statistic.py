@@ -5,7 +5,7 @@
 @author  : duke
 """
 import argparse
-import os.path
+import os
 import pickle
 from collections import Counter
 from utils import IterSentence, IterSentenceFlat
@@ -14,6 +14,9 @@ import matplotlib.pyplot as plt
 
 FILE_NAME_WORD_COUNT = 'word_count.pickle'
 FILE_NAME_SENTENCE_LEN_COUNT = 'sentence_length_count.pickle'
+
+# mix of conda and pip
+os.environ["KMP_DUPLICATE_LIB_OK"] = 'TRUE'
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
@@ -69,7 +72,6 @@ if __name__ == '__main__':
     plt.ylabel('Word Count')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
-    plt.close()
 
     # fig1-2
     items = counter_word_le1524.items()
@@ -102,7 +104,6 @@ if __name__ == '__main__':
     plt.ylabel('Number of Valid Words')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
-    plt.close()
 
     # fig2-1
     counter_word_gt1527 = {k: v for k, v in counter_word.items() if k > 1527}
@@ -114,7 +115,6 @@ if __name__ == '__main__':
     plt.ylabel('Word Count')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
-    plt.close()
 
     # fig2-2
     items = counter_word_gt1527.items()
@@ -147,7 +147,6 @@ if __name__ == '__main__':
     plt.ylabel('Number of Valid Words')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
-    plt.close()
 
     # fig3-1
     bin_delta = 8
@@ -165,7 +164,6 @@ if __name__ == '__main__':
     plt.ylabel('Sentence Count')
     plt.get_current_fig_manager().window.showMaximized()
     plt.show()
-    plt.close()
 
     # fig3-2
     items = counter_sentence_length.items()
