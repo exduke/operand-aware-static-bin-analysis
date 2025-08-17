@@ -29,17 +29,28 @@ if __name__ == '__main__':
     parser.add_argument('--epoch', '-e', type=int, default=100)
     parser.add_argument('--opcode_only', action='store_true')
     parser.add_argument('--pool', '-p', type=str, default='attn')
-    parser.add_argument('--detailed_bar', action='store_true')
+    # parser.add_argument('--detailed_bar', action='store_true')
+    parser.add_argument('--test', '-t', action='store_true')
 
     args = parser.parse_args()
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     # device = 'cpu'
 
-    dataset = IterDatasetOpcode(args.data_dir, args.label_path) \
-        if args.opcode_only else IterDatasetFlat(args.data_dir, args.label_path)
-    dataloader = DataLoader(dataset, batch_size=args.batch_size, collate_fn=collate_fn, num_workers=args.num_workers)
-    total = len(os.listdir(args.data_dir))
+    data_dir_train = os.path.join(args.data_dir, 'train')
+    dataset_train = IterDatasetOpcode(data_dir_train, args.label_path) \
+        if args.opcode_only else IterDatasetFlat(data_dir_train, args.label_path)
+    dataloader_train = DataLoader(dataset_train, batch_size=args.batch_size, collate_fn=collate_fn,
+                                  num_workers=args.num_workers)
+    total_train = len(os.listdir(data_dir_train))
+
+    if args.test:
+        data_dir_test = os.path.join(args.data_dir, 'test')
+        dataset_test = IterDatasetOpcode(data_dir_test, args.label_path) \
+            if args.opcode_only else IterDatasetFlat(data_dir_test, args.label_path)
+        dataloader_test = DataLoader(dataset_test, batch_size=args.batch_size, collate_fn=collate_fn,
+                                     num_workers=args.num_workers)
+        total_test = len(os.listdir(data_dir_test))
 
     w2v = Word2Vec.load(args.w2v_path)
     emb_dim = w2v.vector_size
@@ -103,7 +114,7 @@ if __name__ == '__main__':
         total_logits = []
         total_labels = []
 
-        bar = tqdm(dataloader, desc=f'Epoch {epoch}', total=total // args.batch_size + 1)
+        bar = tqdm(dataloader_train, desc=f'Epoch {epoch} Train', total=total_train // args.batch_size + 1)
         for data, attn_mask_func, attn_mask_insn, labels in bar:
             data = data.to(device)
             attn_mask_func = attn_mask_func.to(device)
@@ -149,4 +160,34 @@ if __name__ == '__main__':
             f.write(
                 f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e} \n')
 
-        tqdm.write(f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e}')
+        tqdm.write(
+            f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e}')
+
+        if args.test:
+            model.eval()
+            bar = tqdm(dataloader_test, desc=f'Epoch {epoch} Test', total=total_test // args.batch_size + 1)
+            with torch.no_grad():
+                total_logits = []
+                total_labels = []
+                for data, attn_mask_func, attn_mask_insn, labels in bar:
+                    data = data.to(device)
+                    attn_mask_func = attn_mask_func.to(device)
+                    attn_mask_insn = attn_mask_insn.to(device)
+                    labels = labels.to(device)
+
+                    # === forward ===
+                    logits = model(data, attn_mask_func, attn_mask_insn)  # [batch, num_classes]
+
+                    # === log ===
+                    total_logits.append(logits)
+                    total_labels.append(labels)
+
+                total_logits = torch.cat(total_logits, dim=0)
+                total_labels = torch.cat(total_labels, dim=0)
+                acc, conf, f1 = score(total_logits, total_labels)
+                with open(log_path, 'a') as f:
+                    f.write(
+                        f'Epoch {epoch} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} \n')
+
+                tqdm.write(
+                    f'Epoch {epoch} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} ')

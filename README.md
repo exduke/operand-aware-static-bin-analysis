@@ -6,10 +6,10 @@ This is research about operands-aware malware static analysis using Pytorch. Bas
 
 Train/Test ratio is 3:1.
 
-| type          | emb_dim | dim_forward | num_encoders | Acc (%) | Conf (%) | F1 Score |
-|---------------|---------|-------------|--------------|---------|----------|----------|
-| operand aware | 64      | 512         | 6            | 98.71   | 97.19    | 0.9672   |
-| opcode only   | 64      | 512         | 6            | 99.06   | 98.05    | 0.9664   |
+| opcode/operand | pooling   | emb_dim | dim_forward | num_encoders | Acc (%) | Conf (%) | F1 Score |
+|----------------|-----------|---------|-------------|--------------|---------|----------|----------|
+| operand aware  | attention | 64      | 512         | 6            | 98.71   | 97.19    | 0.9672   |
+| opcode only    | attention | 64      | 512         | 6            | 99.06   | 98.05    | 0.9664   |
 
 ## Process
 
@@ -36,6 +36,6 @@ After dataset preprocessed, use the following script to generate the pretrained 
 
 All the hyperparameters are in the **config.py**.
 
-Use the following script for model training with `--opcode_only` to exclude the operands if required:
+Use the following script for model training with `--opcode_only` to exclude the operands and `-t` for evaluation if required:
 
 ``python3 train.py -d "preprocessed_train_data_path" -l "label_path" -o "output_path" -w "pretrained_word2vec"``
