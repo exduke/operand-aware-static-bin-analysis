@@ -6,6 +6,8 @@
 """
 import argparse
 import os
+import time
+
 from gensim.models import Word2Vec
 from torch.utils.data import DataLoader
 from model import MainNet
@@ -24,7 +26,7 @@ if __name__ == '__main__':
     parser.add_argument('--label_path', '-l', type=str, required=True)
     parser.add_argument('--output_dir', '-o', type=str, required=True)
     parser.add_argument('--w2v_path', '-w', type=str, required=True)
-    parser.add_argument('--batch_size', '-b', type=int, default=4)
+    parser.add_argument('--batch_size', '-b', type=int, default=8)
     parser.add_argument('--num_workers', '-n', type=int, default=1)
     parser.add_argument('--epoch', '-e', type=int, default=100)
     parser.add_argument('--opcode_only', action='store_true')
@@ -63,14 +65,16 @@ if __name__ == '__main__':
     os.makedirs(output_dir, exist_ok=True)
 
     # log
-    log_path = os.path.join(output_dir, 'train.log')
-    if not os.path.exists(log_path):
-        with open(log_path, 'w') as f:
+    log_path_train = os.path.join(output_dir, 'train.log')
+    if not os.path.exists(log_path_train):
+        with open(log_path_train, 'w') as f:
             for name in dir(config):
                 if name.startswith('__'):
                     continue
                 f.write(f'{name}: {getattr(config, name)}\n')
             f.write('\n')
+    if args.test:
+        log_path_test = os.path.join(output_dir, 'test.log')
 
     # model
     check_point = get_latest_file_by_name(output_dir, pattern='*.pth')
@@ -156,12 +160,14 @@ if __name__ == '__main__':
             'epoch': epoch,
         }, os.path.join(output_dir, f"{epoch}.pth"))
 
-        with open(log_path, 'a') as f:
+        with open(log_path_train, 'a') as f:
             f.write(
                 f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e} \n')
 
         tqdm.write(
             f'Epoch {epoch} | Loss: {loss:.4f} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} | Lr: {lr:.2e}')
+
+        time.sleep(1)
 
         if args.test:
             model.eval()
@@ -185,9 +191,12 @@ if __name__ == '__main__':
                 total_logits = torch.cat(total_logits, dim=0)
                 total_labels = torch.cat(total_labels, dim=0)
                 acc, conf, f1 = score(total_logits, total_labels)
-                with open(log_path, 'a') as f:
+                with open(log_path_test, 'a') as f:
                     f.write(
                         f'Epoch {epoch} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} \n')
 
                 tqdm.write(
                     f'Epoch {epoch} | Acc: {acc:.4f} | Conf: {conf:.4f} | F1: {f1:.4f} ')
+
+                time.sleep(1)
+
